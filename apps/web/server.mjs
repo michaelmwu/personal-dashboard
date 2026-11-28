@@ -3,6 +3,8 @@ import http from "node:http";
 import { dirname, extname, join, normalize } from "node:path";
 import { fileURLToPath, pathToFileURL } from "node:url";
 
+import { TRAVEL_RESERVATION_INGEST_PATH } from "../../packages/contracts/travel-reservation.mjs";
+
 const __dirname = dirname(fileURLToPath(import.meta.url));
 const port = Number.parseInt(process.env.WEB_PORT ?? "8811", 10);
 const apiPort = Number.parseInt(process.env.API_PORT ?? "8810", 10);
@@ -21,7 +23,10 @@ const contentTypes = new Map([
   [".json", "application/json; charset=utf-8"]
 ]);
 
-const loopbackOnlyApiPaths = new Set(["/api/host-dashboard/summary"]);
+const loopbackOnlyApiPaths = new Set([
+  "/api/host-dashboard/summary",
+  TRAVEL_RESERVATION_INGEST_PATH
+]);
 const healthcheckPath = "/api/health";
 
 function parseCommaSeparatedValues(value, { normalize = (item) => item } = {}) {
