@@ -5,6 +5,11 @@ import { dirname, join, resolve } from "node:path";
 import { fileURLToPath, pathToFileURL } from "node:url";
 
 import { hostDashboardSummary, hostDashboardViewport } from "../../packages/contracts/index.mjs";
+import {
+  normalizeTravelReservationImport,
+  TRAVEL_RESERVATION_INGEST_PATH,
+  TravelReservationValidationError
+} from "../../packages/contracts/travel-reservation.mjs";
 import { dashboardSeed } from "../../packages/fixtures/dashboard.mjs";
 import {
   applyCodingTaskControl,
@@ -149,6 +154,7 @@ import {
   dashboardStorePath,
   findHermesActionByIdempotencyKey,
   getSourceState,
+  importTravelReservation,
   listAppItems,
   listPlaidItems,
   loadDashboard,
@@ -2439,6 +2445,87 @@ async function readJson(request) {
   return parseJson(await readRawBody(request));
 }
 
+const travelReservationBodyLimit = 16 * 1024;
+
+function readTravelReservationBody(request) {
+  if (Number(request.headers["content-length"]) > travelReservationBodyLimit) {
+    return Promise.resolve(undefined);
+  }
+  return new Promise((resolve, reject) => {
+    let size = 0;
+    const chunks = [];
+    request.on("data", (chunk) => {
+      size += chunk.length;
+      if (size > travelReservationBodyLimit) {
+        resolve(undefined);
+        return;
+      }
+      chunks.push(chunk);
+    });
+    request.once("end", () => resolve(Buffer.concat(chunks)));
+    request.once("error", reject);
+  });
+}
+
+async function ingestTravelReservation(request, response, token) {
+  // Rejections can arrive before the client finishes sending its body.
+  response.setHeader("Connection", "close");
+  const remoteAddress = request.socket.remoteAddress ?? "";
+  const ipv4Address = remoteAddress.replace(/^::ffff:/, "");
+  if (remoteAddress !== "::1" && !ipv4Address.startsWith("127.")) {
+    error(response, 404, "not_found", "Not found.");
+    return;
+  }
+  if (request.method !== "POST") {
+    response.setHeader("Allow", "POST");
+    error(response, 405, "method_not_allowed", "Use POST to import a reservation.");
+    return;
+  }
+  if (!token || token.startsWith("op://")) {
+    error(response, 503, "reservation_ingest_disabled", "Reservation ingestion is disabled.");
+    return;
+  }
+  if (!bearerTokenMatches(request, token)) {
+    error(response, 401, "unauthorized", "Missing or invalid reservation ingest bearer token.");
+    return;
+  }
+  const mediaType = request.headers["content-type"]?.split(";", 1)[0].trim().toLowerCase();
+  if (mediaType !== "application/json") {
+    error(response, 415, "unsupported_media_type", "Use application/json.");
+    return;
+  }
+
+  const rawBody = await readTravelReservationBody(request);
+  if (rawBody === undefined) {
+    error(response, 413, "payload_too_large", "Reservation payload exceeds 16 KiB.");
+    return;
+  }
+
+  let reservation;
+  try {
+    const payload = JSON.parse(new TextDecoder("utf-8", { fatal: true }).decode(rawBody));
+    reservation = normalizeTravelReservationImport(payload);
+  } catch (caughtError) {
+    const message =
+      caughtError instanceof TravelReservationValidationError
+        ? caughtError.message
+        : "Reservation payload must be valid JSON.";
+    error(response, 400, "invalid_reservation", message);
+    return;
+  }
+
+  let outcome;
+  try {
+    outcome = await importTravelReservation(storePath, reservation);
+  } catch {
+    error(response, 500, "reservation_ingest_failed", "Could not save reservation.");
+    return;
+  }
+  response.setHeader("Cache-Control", "no-store");
+  const status = { created: 201, conflict: 409 }[outcome] ?? 200;
+  json(response, status, { reservationId: reservation.id, outcome });
+}
+
 async function packageInfo() {
   const raw = await readFile(join(root, "package.json"), "utf8");
   return JSON.parse(raw);
@@ -2449,6 +2536,7 @@ export function createApiServer({
   asiaTravelDealsWebhookToken: webhookToken = configuredAsiaTravelDealsWebhookToken,
   emailGatewayEventToken: configuredEmailGatewayEventToken = emailGatewayEventToken,
   hermesFlightInterventionToken = deriveHermesFlightInterventionToken(apiToken),
+  travelReservationIngestToken = process.env.TRAVEL_RESERVATION_INGEST_TOKEN?.trim(),
   flightSearchOptions = {}
 } = {}) {
   const requireAuth = (request, response) => requireHermesAuth(request, response, { apiToken });
@@ -2483,6 +2571,11 @@ export function createApiServer({
   return http.createServer(async (request, response) => {
     try {
       const url = new URL(request.url ?? "/", `http://${request.headers.host}`);
+
+      if (url.pathname === TRAVEL_RESERVATION_INGEST_PATH) {
+        await ingestTravelReservation(request, response, travelReservationIngestToken);
+        return;
+      }
 
       if (request.method === "OPTIONS") {
         json(response, 204, {});

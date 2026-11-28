@@ -2,6 +2,7 @@ import { expect, test } from "@playwright/test";
 import http from "node:http";
 
 import { createWebServer } from "../../apps/web/server.mjs";
+import { normalizeTravelReservationImport } from "../../packages/contracts/travel-reservation.mjs";
 import { dashboardFixture } from "../../packages/fixtures/dashboard.mjs";
 import { financeOverview } from "../../packages/finance/index.mjs";
 import {
@@ -373,6 +374,64 @@ test("1Password connections use owner setup and preserve sync error guidance", a
       await page.getByRole("button", { name: "Refresh transactions" }).click();
       await expect(page.locator("#plaid-status")).toContainText("needs credential migration");
       await expect(page.getByRole("button", { name: "Refresh transactions" })).toBeEnabled();
+    },
+    dashboard
+  );
+});
+
+test("travel renders imported hotels and cancelled flight itineraries", async ({ page }) => {
+  const dashboard = dashboardFixture();
+  const source = { version: 1, sourceReceivedAt: "2026-11-28T00:00:00Z" };
+  dashboard.travel.reservations.push(
+    normalizeTravelReservationImport({
+      ...source,
+      type: "hotel",
+      provider: "hyatt",
+      bookingKey: "EXAMPLE123",
+      status: "confirmed",
+      sourceMessageId: "hotel1",
+      property: "Example Tokyo Hotel",
+      checkIn: "2026-12-02",
+      checkOut: "2026-12-05"
+    }),
+    normalizeTravelReservationImport({
+      ...source,
+      type: "flight",
+      provider: "ana",
+      bookingKey: "ABC123",
+      status: "cancelled",
+      sourceMessageId: "flight1",
+      segments: [
+        {
+          origin: "HND",
+          destination: "SFO",
+          flightNumber: "NH108",
+          departureAt: "2026-12-01T22:55:00+09:00",
+          arrivalAt: "2026-12-01T15:20:00-08:00"
+        },
+        {
+          origin: "SFO",
+          destination: "SEA",
+          flightNumber: "UA1234",
+          departureAt: "2026-12-01T18:00:00-08:00",
+          arrivalAt: "2026-12-01T20:20:00-08:00"
+        }
+      ]
+    })
+  );
+
+  await withDashboard(
+    page,
+    async (base) => {
+      await page.goto(`${base}/travel`);
+      const reservations = page.locator("#reservations article");
+      const stay = reservations.filter({ hasText: "Example Tokyo Hotel" });
+      await expect(stay).toContainText("Confirmed");
+      await expect(stay).toContainText("2026-12-02 to 2026-12-05");
+      const flights = reservations.filter({ hasText: "NH108" });
+      await expect(flights).toContainText("Cancelled");
+      await expect(flights).toContainText("NH108 · HND 2026-12-01 22:55:00+09:00 → SFO");
+      await expect(flights).toContainText("UA1234");
     },
     dashboard
   );

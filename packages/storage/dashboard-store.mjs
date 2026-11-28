@@ -59,14 +59,14 @@ async function writeOverlay(filePath, overlay) {
   await chmod(filePath, 0o600);
 }
 
-async function mutateOverlay(filePath, mutator) {
+async function mutateOverlay(filePath, mutator, { skipWrite } = {}) {
   const previous = overlayMutationQueues.get(filePath) ?? Promise.resolve();
   const queued = previous
     .catch(() => {})
     .then(async () => {
       const overlay = await readOverlay(filePath);
       const result = await mutator(overlay);
-      await writeOverlay(filePath, overlay);
+      if (!skipWrite?.(result)) await writeOverlay(filePath, overlay);
       return result ?? overlay;
     });
   overlayMutationQueues.set(filePath, queued);
@@ -267,6 +267,39 @@ export async function removeFinanceBenefit(filePath, benefitId) {
     overlay.finance.benefits = before.filter((benefit) => benefit.id !== benefitId);
     return removed;
   });
+}
+
+export async function importTravelReservation(filePath, reservation) {
+  return mutateOverlay(
+    filePath,
+    (overlay) => {
+      overlay.travel ??= emptyOverlay().travel;
+      const reservations = overlay.travel.reservations ?? [];
+      const existing = reservations.find(({ id }) => id === reservation.id);
+      if (existing?.sourceReceivedAt > reservation.sourceReceivedAt) return "stale";
+      if (existing?.sourceReceivedAt === reservation.sourceReceivedAt) {
+        return existing.sourceEventDigest === reservation.sourceEventDigest
+          ? "duplicate"
+          : "conflict";
+      }
+      const next = { ...reservation, updatedAt: new Date().toISOString() };
+      if (reservation.status === "cancelled") {
+        const { title, dates, property, checkIn, checkOut, segments } = existing ?? reservation;
+        Object.assign(next, {
+          title:
+            title ?? (reservation.type === "hotel" ? "Hotel reservation" : "Flight reservation"),
+          dates,
+          property,
+          checkIn,
+          checkOut,
+          segments
+        });
+      }
+      overlay.travel.reservations = [next, ...reservations.filter(({ id }) => id !== next.id)];
+      return existing ? "updated" : "created";
+    },
+    { skipWrite: (outcome) => ["stale", "duplicate", "conflict"].includes(outcome) }
+  );
 }
 
 export async function upsertHotelReservation(filePath, reservation) {

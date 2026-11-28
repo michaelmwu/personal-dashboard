@@ -446,18 +446,38 @@ function renderTravel(travel, apps = {}) {
     .join("");
 
   byId("reservations").innerHTML = travel.reservations
-    .map(
-      (reservation) => `
-        <article class="compact-card">
-          <span class="pill">${escapeHtml(reservation.type)}</span>
-          <div>
-            <strong>${escapeHtml(reservation.title)}</strong>
-            <p>${escapeHtml(reservation.dates)} · ${escapeHtml(reservation.source)}${reservation.cancellationDeadline ? ` · cancel by ${escapeHtml(reservation.cancellationDeadline)}` : ""}</p>
-          </div>
-          <small>${reservation.paidRate ? currencyRateLabel(reservation.paidRate, reservation.paidCurrency) : escapeHtml(reservation.status)}</small>
-        </article>
-      `
-    )
+    .map((reservation) => {
+      const imported = reservation.source === "codex-gmail";
+      const details = [reservation.dates, imported ? "Gmail" : reservation.source]
+        .filter(Boolean)
+        .map(escapeHtml);
+      if (reservation.cancellationDeadline) {
+        details.push(`cancel by ${escapeHtml(reservation.cancellationDeadline)}`);
+      }
+      const segments =
+        imported && reservation.type === "flight" ? (reservation.segments ?? []) : [];
+      const flights = segments.map((segment) => {
+        const departure = segment.departureAt.replace("T", " ");
+        const arrival = segment.arrivalAt.replace("T", " ");
+        return `<p>${escapeHtml(segment.flightNumber)} · ${escapeHtml(segment.origin)} ${escapeHtml(departure)} → ${escapeHtml(segment.destination)} ${escapeHtml(arrival)}</p>`;
+      });
+      const status = imported ? humanLabel(reservation.status) : reservation.status;
+      const summary =
+        reservation.paidRate && !imported
+          ? currencyRateLabel(reservation.paidRate, reservation.paidCurrency)
+          : escapeHtml(status);
+      return `
+          <article class="compact-card">
+            <span class="pill">${escapeHtml(reservation.type)}</span>
+            <div>
+              <strong>${escapeHtml(reservation.title)}</strong>
+              <p>${details.join(" · ")}</p>
+              ${flights.join("")}
+            </div>
+            <small>${summary}</small>
+          </article>
+        `;
+    })
     .join("");
 }
 

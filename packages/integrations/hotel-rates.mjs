@@ -1,3 +1,4 @@
+import { TRAVEL_RESERVATION_IMPORT_SOURCE } from "../contracts/travel-reservation.mjs";
 const TERMINAL_JOB_STATUSES = new Set(["completed", "failed", "canceled"]);
 const HERMES_HOTEL_RESULT_BUDGET = 128 * 1024;
 const HERMES_RATE_FIELDS = [
@@ -294,6 +295,7 @@ export function hotelReservationIsWatchable(reservation) {
   const provider = hotelProviderForReservation(reservation);
   return Boolean(
     reservation?.type === "hotel" &&
+      reservation.source !== TRAVEL_RESERVATION_IMPORT_SOURCE &&
       provider &&
       (reservation.checkIn || reservation.check_in) &&
       (reservation.checkOut || reservation.check_out) &&
