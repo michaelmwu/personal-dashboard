@@ -286,3 +286,17 @@ Production Plaid credentials use 1Password references and a read-only runtime
 identity. Owner setup and migration run separately from the deployed service.
 See [Dashboard credentials](docs/dashboard-credentials.md) for the environment
 contract, coordinated moo-infra deployment, owner workflow, and tests.
+
+### Moo Sentry error reporting
+
+Set `SENTRY_DSN` in the dashboard server runtime for API, web proxy, and
+email gateway failures. Set `PUBLIC_SENTRY_DSN` in the web runtime for the
+separate browser project. Set them independently through the deployment
+environment. Both must point to Moo Sentry at `https://sentry.travelwithmoo.com`.
+An empty or invalid setting disables the corresponding reporter.
+
+The web server exposes only a feature flag in `/config.json`. Browser reports
+go through a same-origin relay, which sends a fixed error category and event
+metadata to Moo Sentry. Browser diagnostics start off. Enable or withdraw
+consent under **Diagnostics** at the bottom of any page. Global Privacy Control
+disables browser reporting even when consent was saved previously.
