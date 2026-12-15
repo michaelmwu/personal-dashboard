@@ -10,6 +10,7 @@ import {
   TRAVEL_RESERVATION_INGEST_PATH,
   TravelReservationValidationError
 } from "../../packages/contracts/travel-reservation.mjs";
+import { createErrorReporter } from "../../packages/diagnostics/sentry.mjs";
 import { dashboardSeed } from "../../packages/fixtures/dashboard.mjs";
 import {
   applyCodingTaskControl,
@@ -2537,7 +2538,8 @@ export function createApiServer({
   emailGatewayEventToken: configuredEmailGatewayEventToken = emailGatewayEventToken,
   hermesFlightInterventionToken = deriveHermesFlightInterventionToken(apiToken),
   travelReservationIngestToken = process.env.TRAVEL_RESERVATION_INGEST_TOKEN?.trim(),
-  flightSearchOptions = {}
+  flightSearchOptions = {},
+  errorReporter = createErrorReporter(process.env.SENTRY_DSN)
 } = {}) {
   const requireAuth = (request, response) => requireHermesAuth(request, response, { apiToken });
   const requireAsiaTravelDealsWebhook = (request, response) =>
@@ -4040,6 +4042,7 @@ export function createApiServer({
         );
         return;
       }
+      void errorReporter.capture("api");
       json(response, 500, {
         error: "internal_error",
         message: caughtError instanceof Error ? caughtError.message : String(caughtError)

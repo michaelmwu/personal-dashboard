@@ -4,6 +4,7 @@ import { dirname, extname, join, normalize } from "node:path";
 import { fileURLToPath, pathToFileURL } from "node:url";
 
 import { TRAVEL_RESERVATION_INGEST_PATH } from "../../packages/contracts/travel-reservation.mjs";
+import { createErrorReporter } from "../../packages/diagnostics/sentry.mjs";
 
 const __dirname = dirname(fileURLToPath(import.meta.url));
 const port = Number.parseInt(process.env.WEB_PORT ?? "8811", 10);
@@ -215,6 +216,8 @@ async function proxyApiRequest(
 export function createWebServer({
   rootDir = __dirname,
   proxyBaseUrl = apiBaseUrl,
+  errorReporter = createErrorReporter(process.env.SENTRY_DSN),
+  browserReporter = createErrorReporter(process.env.PUBLIC_SENTRY_DSN),
   dashboardApiToken: configuredApiToken = dashboardApiToken,
   tailscaleAllowedLogins: configuredAllowedLogins = tailscaleAllowedLogins,
   tailscaleAllowedAppCapabilities:
@@ -236,9 +239,37 @@ export function createWebServer({
       return;
     }
 
+    if (url.pathname === "/diagnostics/error") {
+      const category = request.headers["x-dashboard-diagnostic"];
+      if (
+        browserReporter.enabled &&
+        request.method === "POST" &&
+        request.headers["sec-fetch-site"] === "same-origin" &&
+        request.headers["sec-gpc"] !== "1" &&
+        (category === "browserError" || category === "browserRejection")
+      ) {
+        void browserReporter.capture(category);
+        response.writeHead(204);
+      } else {
+        response.writeHead(404);
+      }
+      response.end();
+      return;
+    }
+
     if (request.method === "GET" && url.pathname === "/config.json") {
-      response.writeHead(200, { "Content-Type": "application/json; charset=utf-8" });
-      response.end(JSON.stringify({ apiBaseUrl: "" }));
+      response.writeHead(200, {
+        "Content-Type": "application/json; charset=utf-8",
+        "Cache-Control": "no-store"
+      });
+      response.end(
+        JSON.stringify({
+          apiBaseUrl: "",
+          ...(browserReporter.enabled && request.headers["sec-gpc"] !== "1"
+            ? { browserDiagnostics: true }
+            : {})
+        })
+      );
       return;
     }
 
@@ -255,6 +286,7 @@ export function createWebServer({
           apiToken: configuredApiToken
         });
       } catch {
+        if (!response.destroyed) void errorReporter.capture("webProxy");
         if (!response.headersSent && !response.destroyed) {
           response.writeHead(502);
           response.end("Bad gateway");

@@ -2,6 +2,7 @@ import { createHash, createPublicKey, randomBytes, timingSafeEqual, verify } fro
 import http from "node:http";
 import { pathToFileURL } from "node:url";
 
+import { createErrorReporter } from "../../packages/diagnostics/sentry.mjs";
 import {
   assertEnabledGatewayConfig,
   decodeEncryptionKey,
@@ -363,6 +364,7 @@ function pubsubJwtVerifier(config, fetchImpl, now) {
 }
 
 export function createEmailGatewayServer({
+  errorReporter = createErrorReporter(process.env.SENTRY_DSN),
   config,
   fetch: fetchImpl = fetch,
   now = () => Date.now()
@@ -808,6 +810,7 @@ export function createEmailGatewayServer({
         error instanceof GmailGatewayError || status === 400 || status === 413
           ? error.message
           : "Email gateway request failed.";
+      if (status >= 500) void errorReporter.capture("emailGateway");
       await audit({ event: "request_rejected", code, status });
       json(response, status, { error: code, message });
     }
@@ -818,7 +821,10 @@ export async function startEmailGateway() {
   const env = await gatewayEnvironment();
   const config = emailGatewayConfig(env);
   assertEnabledGatewayConfig(config);
-  const server = createEmailGatewayServer({ config });
+  const server = createEmailGatewayServer({
+    config,
+    errorReporter: createErrorReporter(env.SENTRY_DSN)
+  });
   await new Promise((resolve, reject) => {
     server.once("error", reject);
     server.listen(config.port, config.host, resolve);

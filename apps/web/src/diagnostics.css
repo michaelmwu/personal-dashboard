@@ -1,0 +1,23 @@
+.diagnostics-settings {
+  width: min(100% - 40px, 1160px);
+  margin: 0 auto 32px;
+  padding: 12px 16px;
+  background: var(--card, white);
+  color: var(--ink, #23211f);
+  border: 1px solid var(--line, #e7e4de);
+  border-radius: 10px;
+  font-size: 0.875rem;
+}
+
+.diagnostics-settings summary {
+  cursor: pointer;
+  font-weight: 600;
+}
+
+.diagnostics-settings label {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  width: fit-content;
+  cursor: pointer;
+}

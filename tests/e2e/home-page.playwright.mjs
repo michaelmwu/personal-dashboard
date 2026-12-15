@@ -11,7 +11,7 @@ import {
   transactionQueryFromSearchParams
 } from "../../packages/transactions/index.mjs";
 
-async function withDashboard(page, run, dashboard = dashboardFixture()) {
+async function withDashboard(page, run, dashboard = dashboardFixture(), webOptions = {}) {
   await page.clock.setFixedTime(new Date("2026-09-06T12:00:00Z"));
   await page.route("https://cdn.plaid.com/**", (route) =>
     route.fulfill({ body: "", contentType: "text/javascript" })
@@ -52,7 +52,10 @@ async function withDashboard(page, run, dashboard = dashboardFixture()) {
     response.end(JSON.stringify(payload));
   });
   await new Promise((resolve) => api.listen(0, "127.0.0.1", resolve));
-  const web = createWebServer({ proxyBaseUrl: `http://127.0.0.1:${api.address().port}` });
+  const web = createWebServer({
+    proxyBaseUrl: `http://127.0.0.1:${api.address().port}`,
+    ...webOptions
+  });
   await new Promise((resolve) => web.listen(0, "127.0.0.1", resolve));
   const errors = [];
   page.on("pageerror", (error) => errors.push(error.message));
@@ -434,5 +437,67 @@ test("travel renders imported hotels and cancelled flight itineraries", async ({
       await expect(flights).toContainText("UA1234");
     },
     dashboard
+  );
+});
+
+test("browser diagnostics require consent and stop after withdrawal or GPC", async ({ page }) => {
+  const captures = [];
+  const browserReporter = { enabled: true, capture: (category) => captures.push(category) };
+  await page.addInitScript(() => {
+    const fetchImpl = window.fetch;
+    window.diagnosticsAttempts = 0;
+    window.fetch = (input, options) => {
+      if (input === "/diagnostics/error") window.diagnosticsAttempts += 1;
+      return fetchImpl(input, options);
+    };
+  });
+
+  await withDashboard(
+    page,
+    async (base) => {
+      const emitError = () =>
+        page.evaluate(() => {
+          window.dispatchEvent(
+            new ErrorEvent("error", {
+              message: "synthetic private error message",
+              filename: "https://example.test/private"
+            })
+          );
+          return window.diagnosticsAttempts;
+        });
+
+      await page.goto(base);
+      await page.getByText("Diagnostics", { exact: true }).click();
+      const checkbox = page.getByRole("checkbox", { name: "Share browser error reports" });
+      await expect(checkbox).not.toBeChecked();
+      expect(await emitError()).toBe(0);
+      if (process.env.DIAGNOSTICS_SCREENSHOT) {
+        await expect(page.locator("#home-notice")).toContainText("Sample data");
+        await checkbox.scrollIntoViewIfNeeded();
+        await page.screenshot({ path: process.env.DIAGNOSTICS_SCREENSHOT });
+      }
+      await checkbox.check();
+      expect(await emitError()).toBe(1);
+      await expect.poll(() => captures).toEqual(["browserError"]);
+
+      await checkbox.uncheck();
+      expect(await emitError()).toBe(1);
+      await page.reload();
+      await page.getByText("Diagnostics", { exact: true }).click();
+      await expect(checkbox).not.toBeChecked();
+      expect(await emitError()).toBe(0);
+
+      await checkbox.check();
+      await page.addInitScript(() => {
+        Object.defineProperty(navigator, "globalPrivacyControl", { value: true });
+      });
+      await page.reload();
+      await expect(page.locator("#home-notice")).toContainText("Sample data");
+      await expect(page.getByText("Diagnostics", { exact: true })).toHaveCount(0);
+      expect(await emitError()).toBe(0);
+      expect(captures).toEqual(["browserError"]);
+    },
+    dashboardFixture(),
+    { browserReporter }
   );
 });
