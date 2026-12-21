@@ -1,0 +1,48 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="utf-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1">
+    <title>Travel growth · MooHQ</title>
+    <link rel="stylesheet" href="/src/growth.css">
+    <link rel="stylesheet" href="/src/home.css">
+    <link rel="stylesheet" href="/src/diagnostics.css">
+    <script type="module" src="/src/diagnostics.js"></script>
+  </head>
+  <body>
+    <main class="home-shell">
+      <header class="home-nav">
+        <a class="wordmark" href="/" aria-label="MooHQ home">MooHQ<span class="brand-dot" aria-hidden="true">●</span></a>
+        <nav aria-label="Applications">
+          <a href="/">Home</a>
+          <a href="/finance">Finance</a>
+          <a href="/travel">Travel</a>
+          <a href="/growth" aria-current="page" class="active">Growth</a>
+          <a href="/coding">Coding</a>
+          <a href="/inbox">Inbox</a>
+          <a href="/connections">Connections</a>
+          <a href="/flights">Flights</a>
+        </nav>
+      </header>
+
+      <section class="growth">
+        <p class="eyebrow">Travel With Moo / Weekly review</p>
+        <h1>Audience &amp; growth</h1>
+        <p id="period" role="status">Reading the latest report…</p>
+        <div id="results" hidden>
+          <div id="highlights"></div>
+          <div class="toolbar">
+            <h2>Across the network</h2>
+            <select id="property" aria-label="Filter by property"><option value="">All properties</option></select>
+          </div>
+          <div class="matrix" id="metrics"></div>
+          <p class="help">Search uses finalized Pacific dates with a four-day delay. Other activity uses closed UTC days. Net subscribers compare snapshots seven days apart. Map and fare actions are consented counts, not unique people.</p>
+          <h2>Data coverage</h2>
+          <div id="coverage"></div>
+          <p class="help">A dash means a missing day or baseline. Partial periods are excluded from comparisons. Store clicks do not confirm installs.</p>
+        </div>
+      </section>
+    </main>
+    <script type="module" src="/src/growth.js"></script>
+  </body>
+</html>
