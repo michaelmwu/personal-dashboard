@@ -1,7 +1,9 @@
 import { readFile } from "node:fs/promises";
 import http from "node:http";
+import { homedir } from "node:os";
 import { dirname, extname, join, normalize } from "node:path";
 import { fileURLToPath, pathToFileURL } from "node:url";
+import { growthReport } from "../../packages/contracts/travel-growth.mjs";
 
 import { TRAVEL_RESERVATION_INGEST_PATH } from "../../packages/contracts/travel-reservation.mjs";
 import { createErrorReporter } from "../../packages/diagnostics/sentry.mjs";
@@ -114,6 +116,7 @@ function safePath(pathname, rootDir = __dirname) {
     ["/finance", "index.html"],
     ["/finance.html", "index.html"],
     ["/travel", "travel.html"],
+    ["/growth", "growth.html"],
     ["/coding", "coding.html"],
     ["/inbox", "inbox.html"],
     ["/connections", "connections.html"],
@@ -215,6 +218,7 @@ async function proxyApiRequest(
 
 export function createWebServer({
   rootDir = __dirname,
+  growthPath = join(homedir(), ".local/state/travel-growth/report.json"),
   proxyBaseUrl = apiBaseUrl,
   errorReporter = createErrorReporter(process.env.SENTRY_DSN),
   browserReporter = createErrorReporter(process.env.PUBLIC_SENTRY_DSN),
@@ -239,6 +243,23 @@ export function createWebServer({
       return;
     }
 
+    if (url.pathname === "/api/travel-growth") {
+      response.setHeader("Cache-Control", "private, no-store");
+      response.setHeader("Content-Type", "application/json");
+      if (request.method !== "GET" || !configuredTailscaleAccess(tailscaleAccess)) {
+        response.writeHead(403);
+        response.end("{}");
+        return;
+      }
+      try {
+        const report = growthReport(JSON.parse(await readFile(growthPath, "utf8")));
+        response.end(JSON.stringify(report));
+      } catch {
+        response.writeHead(503);
+        response.end("{}");
+      }
+      return;
+    }
     if (url.pathname === "/diagnostics/error") {
       const category = request.headers["x-dashboard-diagnostic"];
       if (
