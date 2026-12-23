@@ -1,9 +1,11 @@
 import { readFile } from "node:fs/promises";
 import http from "node:http";
+import { homedir } from "node:os";
 import { dirname, extname, join, normalize } from "node:path";
 import { fileURLToPath, pathToFileURL } from "node:url";
 
 import { TRAVEL_RESERVATION_INGEST_PATH } from "../../packages/contracts/travel-reservation.mjs";
+import { growthReport } from "../../packages/contracts/travel-growth.mjs";
 
 const __dirname = dirname(fileURLToPath(import.meta.url));
 const port = Number.parseInt(process.env.WEB_PORT ?? "8811", 10);
@@ -113,6 +115,7 @@ function safePath(pathname, rootDir = __dirname) {
     ["/finance", "index.html"],
     ["/finance.html", "index.html"],
     ["/travel", "travel.html"],
+    ["/growth", "growth.html"],
     ["/coding", "coding.html"],
     ["/inbox", "inbox.html"],
     ["/connections", "connections.html"],
@@ -214,6 +217,7 @@ async function proxyApiRequest(
 
 export function createWebServer({
   rootDir = __dirname,
+  growthPath = join(homedir(), ".local/state/travel-growth/report.json"),
   proxyBaseUrl = apiBaseUrl,
   dashboardApiToken: configuredApiToken = dashboardApiToken,
   tailscaleAllowedLogins: configuredAllowedLogins = tailscaleAllowedLogins,
@@ -233,6 +237,24 @@ export function createWebServer({
     const isHealthcheckRequest = request.method === "GET" && url.pathname === healthcheckPath;
     if (!isHealthcheckRequest && !requestHasAllowedTailscaleIdentity(request, tailscaleAccess)) {
       rejectUnapprovedTailscaleIdentity(response);
+      return;
+    }
+
+    if (url.pathname === "/api/travel-growth") {
+      response.setHeader("Cache-Control", "private, no-store");
+      response.setHeader("Content-Type", "application/json");
+      if (request.method !== "GET" || !configuredTailscaleAccess(tailscaleAccess)) {
+        response.writeHead(403);
+        response.end("{}");
+        return;
+      }
+      try {
+        const report = growthReport(JSON.parse(await readFile(growthPath, "utf8")));
+        response.end(JSON.stringify(report));
+      } catch {
+        response.writeHead(503);
+        response.end("{}");
+      }
       return;
     }
 
